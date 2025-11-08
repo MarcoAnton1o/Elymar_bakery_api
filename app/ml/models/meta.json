@@ -1,0 +1,38 @@
+{
+  "mode": "baseline+residual",
+  "target": "time_taken_min",
+  "num_features": [
+    "distance_km",
+    "prep_time_min",
+    "order_hour",
+    "order_day_of_week",
+    "is_weekend",
+    "traffic_density_encoded",
+    "festival",
+    "is_bad_weather",
+    "delivery_person_age",
+    "lat_diff",
+    "lon_diff",
+    "time_diff_order_pickup",
+    "order_day_of_week_sin",
+    "order_day_of_week_cos",
+    "bearing_deg",
+    "weather_traffic_interaction",
+    "weekend_traffic_interaction"
+  ],
+  "cat_features": [
+    "weatherconditions",
+    "order_hour_range"
+  ],
+  "metrics": {
+    "mae": 4.276586036151622,
+    "rmse": 5.5410649595048,
+    "p80_abs_error": 6.70254708917939
+  },
+  "speed_by_traffic": {
+    "0": 24,
+    "1": 18,
+    "2": 12,
+    "3": 8
+  }
+}

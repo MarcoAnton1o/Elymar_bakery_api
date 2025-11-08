@@ -1,0 +1,12 @@
+from enum import Enum
+
+
+class OrderStatus(str, Enum):
+    CREATED = "CREATED"
+    CONFIRMED = "CONFIRMED"
+    PREPARING = "PREPARING"
+    DISPATCHED = "DISPATCHED"
+    ON_ROUTE = "ON_ROUTE"
+    DELIVERED = "DELIVERED"
+    COMPLETED = "COMPLETED"
+    CANCELED = "CANCELED"

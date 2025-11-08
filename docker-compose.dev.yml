@@ -1,0 +1,88 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: bakery_api_dev
+    env_file: ./.env
+    environment:
+      PYTHONPATH: /app
+      ENV: ${ENV:-development}
+      PORT: ${PORT:-8000}
+      DATABASE_URL: postgresql+psycopg2://postgres:${POSTGRES_PASSWORD:-postgres}@host.docker.internal:5432/${POSTGRES_DB:-elymar_bakery}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      SOCKETIO_MESSAGE_QUEUE: ${SOCKETIO_MESSAGE_QUEUE:-redis://redis:6379/1}
+      MONGO_URL: mongodb://admin:${MONGO_INITDB_ROOT_PASSWORD:-admin123}@mongo:27017/?authSource=admin
+      MONGO_DB: ${MONGO_DB:-bakery}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    working_dir: /app
+    volumes:
+      - ./:/app
+    ports:
+      - "${PORT:-8000}:${PORT:-8000}"
+    depends_on:
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+    command: >
+      gunicorn
+      -k geventwebsocket.gunicorn.workers.GeventWebSocketWorker
+      -w 1
+      -b 0.0.0.0:${PORT:-8000}
+      --reload
+      --reload-engine=auto
+      --reload-extra-file .env
+      main:app
+
+    healthcheck:
+      test: ["CMD-SHELL", "python - <<'PY'\nimport urllib.request,sys\nurl='http://localhost:'+str(${PORT:-8000})+'/health'\ntry:\n  urllib.request.urlopen(url,timeout=3)\n  sys.exit(0)\nexcept Exception:\n  sys.exit(1)\nPY"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: bakery_redis_dev
+    command: ["sh", "-lc", "redis-server --appendonly yes ${REDIS_PASSWORD:+--requirepass $REDIS_PASSWORD}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data_dev:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mongo:
+    image: mongo:7
+    container_name: bakery_mongo_dev
+    logging:
+      driver: "none"
+    restart: unless-stopped
+    ports:
+      - "${MONGO_PORT:-27017}:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-admin123}
+      MONGO_DB: ${MONGO_DB:-bakery}
+      MONGO_APP_USER: ${MONGO_APP_USER:-elymar_app}
+      MONGO_APP_PASS: ${MONGO_APP_PASS:-elymar_app_123}
+    command: ["mongod", "--bind_ip_all", "--quiet", "--logpath", "/dev/null"]
+    volumes:
+      - mongo_data_dev:/data/db
+      - ./app/infra/mongo/init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "-u", "${MONGO_INITDB_ROOT_USERNAME:-admin}", "-p", "${MONGO_INITDB_ROOT_PASSWORD:-admin123}", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+
+volumes:
+  redis_data_dev:
+  mongo_data_dev:

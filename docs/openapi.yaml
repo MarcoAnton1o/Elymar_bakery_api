@@ -1,0 +1,935 @@
+openapi: 3.1.0
+info:
+  title: ELYMAR BAKERY API
+  version: 1.0.0
+  description: |
+    API del sistema ELYMAR Bakery — gestión de usuarios, pedidos, catálogo, stock y delivery.
+    Este documento describe los endpoints, esquemas de datos y reglas de seguridad (JWT + roles).
+servers:
+  - url: /api/v1
+
+tags:
+  - name: Auth
+    description: Autenticación y manejo de tokens
+  - name: Users
+    description: Gestión de usuarios
+  - name: Addresses
+    description: Direcciones de usuario
+  - name: Categories
+    description: Categorías de productos
+  - name: Tags
+    description: Etiquetas de productos
+  - name: Products
+    description: Catálogo de productos
+  - name: Stock
+    description: Stock y movimientos
+  - name: Orders
+    description: Pedidos y su ciclo de vida
+  - name: Deliveries
+    description: Asignación y seguimiento de entregas
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    ProductId:
+      name: product_id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    TagId:
+      name: tag_id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    CategoryId:
+      name: category_id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    AddressId:
+      name: address_id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    OrderId:
+      name: order_id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    Page:
+      name: page
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
+    QueryQ:
+      name: q
+      in: query
+      required: false
+      schema: { type: string }
+
+  responses:
+    UnauthorizedError:
+      description: Token faltante o inválido
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ForbiddenError:
+      description: Rol insuficiente
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFoundError:
+      description: Recurso no encontrado
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ValidationError:
+      description: Error de validación
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    RateLimitExceeded:
+      description: Límite de solicitud excedido
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            status: { type: integer }
+            message: { type: string }
+            details: { type: object }
+          required: [code, status, message]
+      required: [error]
+
+    PageMeta:
+      type: object
+      properties:
+        page: { type: integer, minimum: 1 }
+        page_size: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+      required: [page, page_size, total]
+
+    # Enums
+    UserRole:
+      type: string
+      enum: [admin, customer, driver]
+    OrderStatus:
+      type: string
+      enum: [CREATED, CONFIRMED, PREPARING, DISPATCHED, ON_ROUTE, DELIVERED, COMPLETED, CANCELED]
+    MovementType:
+      type: string
+      enum: [IN, OUT, RESERVE, RELEASE, ADJUST]
+
+    # Auth
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    TokenPair:
+      type: object
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        token_type: { type: string, example: bearer }
+        user:
+          $ref: "#/components/schemas/UserDto"
+      required: [access_token, refresh_token, token_type]
+    RefreshRequest:
+      type: object
+      properties:
+        refresh_token: { type: string }
+      required: [refresh_token]
+
+    # Users
+    UserDto:
+      type: object
+      properties:
+        id: { type: integer }
+        email: { type: string, format: email }
+        full_name: { type: string }
+        role: { $ref: "#/components/schemas/UserRole" }
+        is_active: { type: boolean }
+        created_at: { type: string, format: date-time }
+      required: [id, email, full_name, role]
+    UserCreateDTO:
+      type: object
+      required: [email, password, full_name]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, format: password, minLength: 8 }
+        full_name: { type: string }
+        role: { $ref: "#/components/schemas/UserRole", default: customer }
+    UserUpdateDTO:
+      type: object
+      properties:
+        full_name: { type: string }
+        role: { $ref: "#/components/schemas/UserRole" }
+        is_active: { type: boolean }
+
+    # Addresses
+    AddressDto:
+      type: object
+      properties:
+        id: { type: integer }
+        user_id: { type: integer }
+        tag: { type: string, nullable: true }
+        line1: { type: string }
+        line2: { type: string, nullable: true }
+        city: { type: string }
+        state: { type: string, nullable: true }
+        postal_code: { type: string, nullable: true }
+        country: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        is_default: { type: boolean }
+      required: [id, user_id, line1, city, country, lat, lng, is_default]
+    AddressCreateDTO:
+      type: object
+      required: [user_id, line1, city, lat, lng]
+      properties:
+        user_id: { type: integer }
+        tag: { type: string }
+        line1: { type: string }
+        line2: { type: string }
+        city: { type: string }
+        state: { type: string }
+        postal_code: { type: string }
+        country: { type: string, default: PE }
+        lat: { type: number }
+        lng: { type: number }
+        is_default: { type: boolean, default: false }
+    AddressUpdateDTO:
+      type: object
+      properties:
+        tag: { type: string }
+        line1: { type: string }
+        line2: { type: string }
+        city: { type: string }
+        state: { type: string }
+        postal_code: { type: string }
+        country: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        is_default: { type: boolean }
+
+    # Categories
+    CategoryDto:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        is_active: { type: boolean }
+      required: [id, name]
+    CategoryCreateDTO:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        is_active: { type: boolean, default: true }
+    CategoryUpdateDTO:
+      type: object
+      properties:
+        name: { type: string }
+        is_active: { type: boolean }
+
+    # Tags
+    TagDto:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        slug: { type: string }
+        is_active: { type: boolean }
+      required: [id, name]
+    TagCreateDTO:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+    TagUpdateDTO:
+      type: object
+      properties:
+        name: { type: string }
+        slug: { type: string }
+        is_active: { type: boolean }
+
+    # Products
+    ProductDto:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        price: { type: number, format: float }
+        category_id: { type: integer, nullable: true }
+        is_active: { type: boolean }
+        tags:
+          type: array
+          items: { $ref: "#/components/schemas/TagDto" }
+      required: [id, name, price]
+    ProductCreateDTO:
+      type: object
+      required: [name, price]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        price: { type: number, format: float }
+        category_id: { type: integer }
+    ProductUpdateDTO:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        price: { type: number, format: float }
+        category_id: { type: integer }
+        is_active: { type: boolean }
+
+    # Stock
+    ProductStockDto:
+      type: object
+      properties:
+        product_id: { type: integer }
+        quantity: { type: integer }
+        reserved: { type: integer }
+        reorder_level: { type: integer }
+        updated_at: { type: string, format: date-time }
+      required: [product_id, quantity, reserved, reorder_level, updated_at]
+    QuantityInDTO:
+      type: object
+      required: [quantity]
+      properties:
+        quantity: { type: integer, minimum: 1 }
+    ReorderLevelDTO:
+      type: object
+      required: [reorder_level]
+      properties:
+        reorder_level: { type: integer, minimum: 0 }
+
+    # Orders
+    OrderItemDto:
+      type: object
+      properties:
+        product_id: { type: integer }
+        name: { type: string }
+        unit_price: { type: number, format: float }
+        quantity: { type: integer, minimum: 1 }
+        subtotal: { type: number, format: float }
+      required: [product_id, unit_price, quantity]
+    OrderCreateDTO:
+      type: object
+      required: [customer_id, items]
+      properties:
+        customer_id: { type: integer }
+        address_id: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            required: [product_id, quantity]
+            properties:
+              product_id: { type: integer }
+              quantity: { type: integer, minimum: 1 }
+        note: { type: string }
+    OrderUpdateDTO:
+      type: object
+      properties:
+        status: { $ref: "#/components/schemas/OrderStatus" }
+        note: { type: string }
+    OrderDto:
+      type: object
+      properties:
+        id: { type: integer }
+        customer_id: { type: integer }
+        address_id: { type: integer }
+        status: { $ref: "#/components/schemas/OrderStatus" }
+        total_amount: { type: number, format: float }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OrderItemDto" }
+      required: [id, customer_id, status, total_amount, created_at]
+
+    # Deliveries
+    DeliveryCreateDto:
+      type: object
+      required: [order_id, address_id, driver_id]
+      properties:
+        order_id: { type: integer }
+        address_id: { type: integer }
+        driver_id: { type: integer }
+    DeliveryDto:
+      type: object
+      properties:
+        order_id: { type: integer }
+        status:
+          type: string
+          enum: [assigned, started, completed]
+        address_id: { type: integer }
+        driver_id: { type: integer }
+        assigned_at: { type: string, format: date-time, nullable: true }
+        started_at: { type: string, format: date-time, nullable: true }
+        completed_at: { type: string, format: date-time, nullable: true }
+      required: [order_id, status, address_id, driver_id]
+
+paths:
+  # === AUTH ===
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Iniciar sesión
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenPair" }
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refrescar token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenPair" }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Cerrar sesión
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh_token: { type: string }
+                all_devices: { type: boolean }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/UnauthorizedError" }
+
+  # === USERS ===
+  /users:
+    get:
+      tags: [Users]
+      summary: Listar usuarios
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { $ref: "#/components/parameters/QueryQ" }
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/UnauthorizedError" }
+        "403": { $ref: "#/components/responses/ForbiddenError" }
+    post:
+      tags: [Users]
+      summary: Crear usuario
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserCreateDTO" }
+      responses:
+        "201": { description: Creado }
+
+  /users/{user_id}:
+    get:
+      tags: [Users]
+      summary: Obtener usuario
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters: [ { $ref: "#/components/parameters/UserId" } ]
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/NotFoundError" }
+    patch:
+      tags: [Users]
+      summary: Actualizar usuario
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters: [ { $ref: "#/components/parameters/UserId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserUpdateDTO" }
+      responses:
+        "200": { description: OK }
+    delete:
+      tags: [Users]
+      summary: Eliminar usuario
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters: [ { $ref: "#/components/parameters/UserId" } ]
+      responses:
+        "204": { description: Sin contenido }
+
+  # === ADDRESSES ===
+  /addresses:
+    get:
+      tags: [Addresses]
+      summary: Listar direcciones del usuario (o todas si admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { $ref: "#/components/parameters/QueryQ" }
+      x-roles: [admin, customer]
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Addresses]
+      summary: Crear dirección
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin, customer]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddressCreateDTO" }
+      responses:
+        "201": { description: Creado }
+
+  /addresses/{address_id}:
+    get:
+      tags: [Addresses]
+      summary: Obtener dirección
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin, customer]
+      parameters: [ { $ref: "#/components/parameters/AddressId" } ]
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/NotFoundError" }
+    patch:
+      tags: [Addresses]
+      summary: Actualizar dirección
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin, customer]
+      parameters: [ { $ref: "#/components/parameters/AddressId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddressUpdateDTO" }
+      responses:
+        "200": { description: OK }
+    delete:
+      tags: [Addresses]
+      summary: Eliminar dirección
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin, customer]
+      parameters: [ { $ref: "#/components/parameters/AddressId" } ]
+      responses:
+        "204": { description: Sin contenido }
+
+  # === CATEGORIES ===
+  /categories:
+    get:
+      tags: [Categories]
+      summary: Listar categorías (público)
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { $ref: "#/components/parameters/QueryQ" }
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Categories]
+      summary: Crear categoría
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      responses:
+        "201": { description: Creado }
+
+  /categories/{category_id}:
+    get:
+      tags: [Categories]
+      summary: Obtener categoría (público)
+      parameters: [ { $ref: "#/components/parameters/CategoryId" } ]
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/NotFoundError" }
+    patch:
+      tags: [Categories]
+      summary: Actualizar categoría
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters: [ { $ref: "#/components/parameters/CategoryId" } ]
+      responses:
+        "200": { description: OK }
+    delete:
+      tags: [Categories]
+      summary: Eliminar categoría
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters: [ { $ref: "#/components/parameters/CategoryId" } ]
+      responses:
+        "204": { description: Sin contenido }
+
+  # === TAGS ===
+  /tags:
+    get:
+      tags: [Tags]
+      summary: Listar tags (público)
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { $ref: "#/components/parameters/QueryQ" }
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Tags]
+      summary: Crear tag
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TagCreateDTO" }
+      responses:
+        "201": { description: Creado }
+
+  /tags/{tag_id}:
+    get:
+      tags: [Tags]
+      summary: Obtener tag (público)
+      parameters: [ { $ref: "#/components/parameters/TagId" } ]
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/NotFoundError" }
+    patch:
+      tags: [Tags]
+      summary: Actualizar tag
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters: [ { $ref: "#/components/parameters/TagId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TagUpdateDTO" }
+      responses:
+        "200": { description: OK }
+    delete:
+      tags: [Tags]
+      summary: Eliminar tag
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters: [ { $ref: "#/components/parameters/TagId" } ]
+      responses:
+        "204": { description: Sin contenido }
+
+  # === PRODUCTS ===
+  /products:
+    get:
+      tags: [Products]
+      summary: Listar productos (público, con paginación y búsqueda)
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { $ref: "#/components/parameters/QueryQ" }
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Products]
+      summary: Crear producto
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductCreateDTO" }
+      responses:
+        "201": { description: Creado }
+
+  /products/{product_id}:
+    get:
+      tags: [Products]
+      summary: Obtener producto (público)
+      parameters: [ { $ref: "#/components/parameters/ProductId" } ]
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/NotFoundError" }
+    patch:
+      tags: [Products]
+      summary: Actualizar producto
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters: [ { $ref: "#/components/parameters/ProductId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductUpdateDTO" }
+      responses:
+        "200": { description: OK }
+    delete:
+      tags: [Products]
+      summary: Eliminar producto
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters: [ { $ref: "#/components/parameters/ProductId" } ]
+      responses:
+        "204": { description: Sin contenido }
+
+  /products/{product_id}/tags/{tag_id}:
+    patch:
+      tags: [Products]
+      summary: Asignar tag a producto
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters:
+        - { $ref: "#/components/parameters/ProductId" }
+        - { $ref: "#/components/parameters/TagId" }
+      responses:
+        "200": { description: OK }
+    delete:
+      tags: [Products]
+      summary: Quitar tag de producto
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters:
+        - { $ref: "#/components/parameters/ProductId" }
+        - { $ref: "#/components/parameters/TagId" }
+      responses:
+        "200": { description: OK }
+
+  # === STOCK ===
+  /products/{product_id}/stock:
+    get:
+      tags: [Stock]
+      summary: Obtener stock de un producto
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters: [ { $ref: "#/components/parameters/ProductId" } ]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductStockDto" }
+    patch:
+      tags: [Stock]
+      summary: Actualizar reorder level
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters: [ { $ref: "#/components/parameters/ProductId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReorderLevelDTO" }
+      responses:
+        "200": { description: OK }
+
+  /products/{product_id}/stock/add:
+    post:
+      tags: [Stock]
+      summary: Agregar stock
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters: [ { $ref: "#/components/parameters/ProductId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QuantityInDTO" }
+      responses:
+        "200": { description: OK }
+
+  /products/{product_id}/stock/reserve:
+    post:
+      tags: [Stock]
+      summary: Reservar stock
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters: [ { $ref: "#/components/parameters/ProductId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QuantityInDTO" }
+      responses:
+        "200": { description: OK }
+
+  /products/{product_id}/stock/release:
+    post:
+      tags: [Stock]
+      summary: Liberar stock reservado
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin]
+      parameters: [ { $ref: "#/components/parameters/ProductId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QuantityInDTO" }
+      responses:
+        "200": { description: OK }
+
+  # === ORDERS ===
+  /orders:
+    get:
+      tags: [Orders]
+      summary: Listar pedidos
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin, customer, driver]
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - in: query
+          name: userId
+          required: false
+          schema: { type: integer }
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Orders]
+      summary: Crear pedido
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin, customer]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrderCreateDTO" }
+      responses:
+        "201": { description: Creado }
+
+  /orders/{order_id}:
+    get:
+      tags: [Orders]
+      summary: Obtener pedido
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin, customer, driver]
+      parameters: [ { $ref: "#/components/parameters/OrderId" } ]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrderDto" }
+        "404": { $ref: "#/components/responses/NotFoundError" }
+    patch:
+      tags: [Orders]
+      summary: Actualizar pedido
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin, customer]
+      parameters: [ { $ref: "#/components/parameters/OrderId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrderUpdateDTO" }
+      responses:
+        "200": { description: OK }
+    delete:
+      tags: [Orders]
+      summary: Eliminar pedido
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin, customer]
+      parameters: [ { $ref: "#/components/parameters/OrderId" } ]
+      responses:
+        "204": { description: Sin contenido }
+
+  # === DELIVERIES ===
+  /orders/{order_id}/delivery:
+    get:
+      tags: [Deliveries]
+      summary: Obtener información de entrega
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin, customer, driver]
+      parameters: [ { $ref: "#/components/parameters/OrderId" } ]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeliveryDto" }
+        "404": { $ref: "#/components/responses/NotFoundError" }
+
+  /orders/{order_id}/delivery/assign:
+    post:
+      tags: [Deliveries]
+      summary: Asignar delivery
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin, driver]
+      parameters: [ { $ref: "#/components/parameters/OrderId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeliveryCreateDto" }
+      responses:
+        "200": { description: OK }
+
+  /orders/{order_id}/delivery/start:
+    post:
+      tags: [Deliveries]
+      summary: Iniciar delivery
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin, driver]
+      parameters: [ { $ref: "#/components/parameters/OrderId" } ]
+      responses:
+        "200": { description: OK }
+
+  /orders/{order_id}/delivery/complete:
+    post:
+      tags: [Deliveries]
+      summary: Completar delivery
+      security: [{ bearerAuth: [] }]
+      x-roles: [admin, driver]
+      parameters: [ { $ref: "#/components/parameters/OrderId" } ]
+      responses:
+        "200": { description: OK }
